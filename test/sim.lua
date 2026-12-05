@@ -1,6 +1,6 @@
 -- Multi-client simulator for The Spotify Contract (Lua 5.1).
 -- lua5.1 test/sim.lua TheSpotifyContract/TheSpotifyContract.lua <WebData.lua>
-local ADDON_FILE, WEB_FILE = arg[1], arg[2]
+local ADDON_FILE, WEB_FILE, THROTTLE = arg[1], arg[2], arg[3] or "prefix"  -- server throttle: "prefix" (per prefix) or "global"
 local now = 1796500000
 local timers, seq = {}, 0
 local function schedule(at, fn) seq = seq + 1; timers[#timers + 1] = { at = at, seq = seq, fn = fn } end
@@ -43,16 +43,25 @@ local function newClient(first, last, db, webPath)
 		RegisterAddonMessagePrefix = function() end,
 		SendAddonMessage = function(prefix, msg, channel, dest)
 			assert(#msg <= 255, "message too long: " .. #msg)
+			-- WoW-style allowance: 10 messages, +1 per second, per prefix or shared
+			c.buckets = c.buckets or {}
+			local key = THROTTLE == "global" and "all" or prefix
+			local b = c.buckets[key] or { n = 10, t = now }
+			b.n, b.t = math.min(10, b.n + (now - b.t)), now
+			c.buckets[key] = b
+			if b.n < 1 then c.refused = (c.refused or 0) + 1; return 3 end
+			b.n = b.n - 1
 			msgs = msgs + 1
 			for _, o in ipairs(clients) do
 				if o ~= c and o.online and (channel == "GUILD" or o.name == dest) then
-					schedule(now + 0.2, function() if o.online then o.onEvent(nil, "CHAT_MSG_ADDON", prefix, msg, channel, c.name) end end)
+					schedule(now + 0.2 + math.random() * 0.5, function() if o.online then o.onEvent(nil, "CHAT_MSG_ADDON", prefix, msg, channel, c.name) end end)
 				end
 			end
 		end,
 		SendChatMessage = function(msg, kind, _, to) say("%s whispers %s: %s", c.name, tostring(to), msg) end,
 	}
 	env.IsInGuild = function() return true end
+	env.Enum = { SendAddonMessageResult = { Success = 0, AddonMessageThrottle = 3, ChannelThrottle = 8 } }
 	env.IsInInstance = function() return c.instance end
 	env.InCombatLockdown = function() return c.combat end
 	env.UnitAffectingCombat = function() return c.combat end
@@ -156,6 +165,7 @@ for _, h in ipairs({ "H", "N" }) do
 end
 say("Dan vs Joe: %d items compared, %d different", checked, bad)
 assert(bad == 0, "packed transfer changed values")
+say("refused by the throttle: Joe %d, Cat %d, Bree %d, Eve %d", joe.refused or 0, cat.refused or 0, bree.refused or 0, eve.refused or 0)
 say("Dan (no prices): fully synced in %s s (%.1f min), %d messages", tostring(secs), (secs or 0) / 60, m)
 -- 4) guild question answered from synced data (everyone but Dan offline so Dan answers)
 for _, o in ipairs({ joe, bree, cat, eve }) do o.online = false end

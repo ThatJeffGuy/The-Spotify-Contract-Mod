@@ -1,6 +1,8 @@
 # The Spotify Contract
 
-A World of Warcraft **Forever** addon that answers price checks in guild chat. A guildmate types `? [item]` in guild chat and gets a whisper back with that item's auction house price. Every guild member running the addon shares their scans, so the prices come from the whole guild's scans, not just one person's.
+A World of Warcraft **Forever** addon that answers price checks in guild chat. A guildmate types `? [item]` in guild chat and gets a whisper back with that item's auction house price.
+
+Prices come from two places: the full auction house data published by Blizzard (through the [Reprise price site](https://reprise.wubcord.app/#prices)), and the scans of every guild member running the addon. Guild members pass new prices to each other in the background, so nobody has to run anything outside the game.
 
 ## Usage
 
@@ -23,11 +25,11 @@ The reply comes back as a whisper, one line per item:
 
 Linking several items in one message gets one reply line for each. Only messages that start with `?` and contain an item link are answered, so normal chat is ignored.
 
-Type `/tsc` for status: items stored for each auction house, who scanned and when, whether you're syncing, and messages sent and received this session.
+Type `/tsc` for status: items stored for each auction house, when the website prices were last updated, who scanned and when, whether you're syncing, how many send lanes are in use, and messages sent and received this session.
 
 ## Install
 
-1. Download the latest release zip from the [Releases](../../releases) page.
+1. Download the zip from the [Reprise price site](https://reprise.wubcord.app/#item=2589) (the panel under any item). That zip has the current prices built in, so you're up to date the moment you log in. The zip on the [Releases](../../releases) page works too, but starts empty and fills in from your guild over about 5 to 15 minutes.
 2. Extract the `TheSpotifyContract` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
 3. Restart the game, and make sure **The Spotify Contract** is ticked in the AddOns list.
 
@@ -46,11 +48,13 @@ The daily price is the **quantity-weighted median** of all listings: the unit pr
 
 ## Syncing
 
-Data is shared quietly over addon messages and **never while you're in combat**.
+Data is shared quietly over addon messages, anywhere in the world. It pauses **in combat** and **inside dungeons, raids and battlegrounds**, and catches up afterwards.
 
-- **After a scan:** the scanner shares it with the guild, at most one message per second, while they and at least one other member are **resting** (inns and capital cities count).
-- **Catch-up:** when you become eligible, you get what you missed while you were away, privately and paced the same way.
-- **On a question:** the answering member first checks for newer data in that item's AH subcategory (for example Consumables › Food & Drink), as long as nobody involved is in combat.
+- **Website prices:** one member's PC downloads the full auction house data from the Reprise site every 10 minutes. When that member logs in or types `/reload`, their addon shares the prices that changed since last time with everyone online. About once an hour Blizzard publishes new data, and a few hundred to a few thousand prices change.
+- **After a scan:** a member's own Auctioneer or Auctionator scan is shared with the guild the same way. The newest price for an item wins, wherever it came from.
+- **Catch-up:** when you log in, or after a fight or a dungeon, you get what you missed, privately.
+- **On a question:** the answering member first checks for newer data in that item's AH subcategory (for example Consumables › Food & Drink).
+- **Speed:** price data goes out on up to three addon channels at once, about one message per channel per second, with each message packed to hold 15 to 20 prices. If the game reports that it's throttling the addon, it drops to fewer channels and resends what was refused, so nothing is lost. `/tsc` shows how many channels are in use.
 
 ### One answer per question
 
@@ -61,6 +65,7 @@ A second reply can only happen if guild addon messages lag by more than about 0.
 ## Known limits
 
 - Forever's replicate download can be incomplete, so the "up" count can be lower than the real number.
+- Website prices only reach the guild when the member running the downloader logs in or reloads. If they don't play for a while, the guild's prices age (`/tsc` shows how old they are).
 - Any member running the addon can share data, including wrong prices. The median limits the damage from bad listings, but data isn't checked for where it came from.
 
 ## License

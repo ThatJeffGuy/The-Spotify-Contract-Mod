@@ -11,7 +11,12 @@
 
 local ADDON = ...
 local TRIGGER = "?"
-local PREFIX = "TSC2"
+-- Price data goes out on several prefixes at once ("lanes"). If the game throttles per prefix this multiplies
+-- the speed; the moment it reports a throttle we drop a lane and resend the refused message. 3 lanes of
+-- ~240 bytes/s stays under the 800 bytes/s that ChatThrottleLib treats as safe.
+local LANES = { "TSC2", "TSC2b", "TSC2c" }
+local LANE_OK = { TSC2 = 1, TSC2b = 2, TSC2c = 3 }
+local lanes = #LANES
 local CHUNK = 240
 local SEND_INTERVAL = 1.0
 local HOUSES = { "H", "N" }
@@ -27,7 +32,7 @@ local peers = {}
 local online
 local incoming = {}
 local guildSentAt = {}
-local stats = { sent = 0, sentBytes = 0, recv = 0, recvBytes = 0, ignored = 0 }
+local stats = { sent = 0, sentBytes = 0, recv = 0, recvBytes = 0, ignored = 0, throttled = 0, failed = 0, laneRecv = { 0, 0, 0 } }
 local missed = false
 local askedOnce = false
 local pendingWeb
@@ -115,16 +120,24 @@ local function whisper(msg, player)
 	end
 end
 
-local function addonSend(msg, prio, target)
+-- Returns "ok", "throttled" (the game refused it: resend later) or nil when not in a guild.
+local function addonSend(msg, prio, target, lane)
 	if not IsInGuild() then return end
+	local prefix = LANES[lane or 1]
 	local channel, dest = "GUILD", nil
 	if target then channel, dest = "WHISPER", chatName(target) end
-	stats.sent, stats.sentBytes = stats.sent + 1, stats.sentBytes + #msg
 	if ChatThrottleLib then
-		ChatThrottleLib:SendAddonMessage(prio or "BULK", PREFIX, msg, channel, dest)
+		ChatThrottleLib:SendAddonMessage(prio or "BULK", prefix, msg, channel, dest)
 	else
-		C_ChatInfo.SendAddonMessage(PREFIX, msg, channel, dest)
+		local r = C_ChatInfo.SendAddonMessage(prefix, msg, channel, dest)
+		local E = Enum and Enum.SendAddonMessageResult
+		if r == false or (type(r) == "number" and r ~= (E and E.Success or 0)) then
+			if r == false or (E and (r == E.AddonMessageThrottle or r == E.ChannelThrottle)) then return "throttled" end
+			stats.failed = stats.failed + 1
+		end
 	end
+	stats.sent, stats.sentBytes = stats.sent + 1, stats.sentBytes + #msg
+	return "ok"
 end
 
 local function hasAuctioneer()
@@ -377,7 +390,7 @@ local function canMove(s)
 	return true
 end
 
-local function nextChunk()
+local function nextChunk(lane)
 	if not sending then return end
 
 	if not canMove(sending) then
@@ -403,6 +416,7 @@ local function nextChunk()
 	local first = db.houses[h0].items[id0]
 	local t, by = first.t, first.by
 	if not s.last or t >= s.last.t then s.last = { t = t, by = by, h = h0 } end
+	local saved, savedLast = s.pos, s.last
 	local parts, len, prev = {}, 0, 0
 	while s.pos <= #s.refs do
 		local h, id = s.refs[s.pos][1], s.refs[s.pos][2]
@@ -415,7 +429,11 @@ local function nextChunk()
 		s.pos = s.pos + 1
 		if not s.target then guildSentAt[h .. id] = time() end
 	end
-	addonSend(("%s|%s|%s|%s|%s"):format(s.kind or "D", b36(t), by, h0, table.concat(parts)), "BULK", s.target)
+	local r = addonSend(("%s|%s|%s|%s|%s"):format(s.kind or "D", b36(t), by, h0, table.concat(parts)), "BULK", s.target, lane)
+	if r == "throttled" then
+		s.pos, s.last = saved, savedLast
+		return "throttled"
+	end
 end
 
 local transferTicker
@@ -424,7 +442,17 @@ local function startTransfer(refs, label, complete, target, kind)
 	if #refs == 0 or not IsInGuild() then return end
 	local s = { refs = sortRefs(refs), pos = 1, label = label, complete = complete, target = target, kind = kind }
 	if sending then queue[#queue + 1] = s else sending = s end
-	transferTicker = transferTicker or C_Timer.NewTicker(SEND_INTERVAL, nextChunk)
+	transferTicker = transferTicker or C_Timer.NewTicker(SEND_INTERVAL, function()
+		for lane = 1, lanes do
+			if nextChunk(lane) == "throttled" then
+				stats.throttled = stats.throttled + 1
+				if lanes > 1 then lanes = lanes - 1 end
+				return
+			end
+			-- finish a transfer's data this second, send its end marker next second (lanes may arrive out of order)
+			if not sending or sending.pos > #sending.refs then return end
+		end
+	end)
 end
 
 local function auctioneerKey(h)
@@ -742,7 +770,8 @@ local function mergeEntries(h, t, by, body)
 end
 
 local function onAddonMessage(prefix, msg, channel, sender)
-	if prefix ~= PREFIX or type(msg) ~= "string" then return end
+	local lane = LANE_OK[prefix]
+	if not lane or type(msg) ~= "string" then return end
 	if channel ~= "GUILD" and channel ~= "WHISPER" then return end
 	if issecretvalue and (issecretvalue(msg) or issecretvalue(sender)) then return end
 	local from = fullName(sender)
@@ -758,6 +787,7 @@ local function onAddonMessage(prefix, msg, channel, sender)
 	end
 	if isMe(from) then return end
 	stats.recv, stats.recvBytes = stats.recv + 1, stats.recvBytes + #msg
+	stats.laneRecv[lane] = stats.laneRecv[lane] + 1
 	peers[from] = peers[from] or { ok = false }
 	peers[from].t = time()
 
@@ -928,6 +958,9 @@ SlashCmdList.THESPOTIFYCONTRACT = function()
 			moving and "" or (" (paused: " .. why .. ")")))
 		if #queue > 0 then print(("  %d more transfer(s) queued"):format(#queue)) end
 	end
+	print(("  send lanes: %d of %d (throttled %d times%s)"):format(lanes, #LANES, stats.throttled,
+		stats.failed > 0 and (", " .. stats.failed .. " other send errors") or ""))
+	print(("  received per lane: %s"):format(table.concat(stats.laneRecv, " / ")))
 	print(("  this session: sent %d messages (%.1f KB), received %d (%.1f KB), skipped %d while not syncing"):format(
 		stats.sent, stats.sentBytes / 1024, stats.recv, stats.recvBytes / 1024, stats.ignored))
 end
@@ -980,7 +1013,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
 		local first, second = UnitFullName("player")
 		meShort = first or UnitName("player")
 		me = (second and second ~= "") and (meShort .. " " .. second) or meShort
-		C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
+		for _, p in ipairs(LANES) do C_ChatInfo.RegisterAddonMessagePrefix(p) end
 		C_Timer.After(15, function()
 			addonSend("H", "NORMAL")
 			eligibilityChanged()
