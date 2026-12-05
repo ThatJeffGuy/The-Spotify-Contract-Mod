@@ -565,7 +565,7 @@ local function refsNewerThan(since, cat)
 	local refs = {}
 	for _, h in ipairs(HOUSES) do
 		for id, it in pairs(db.houses[h].items) do
-			if it.t > since and (not cat or category(id) == cat) then refs[#refs + 1] = { h, id } end
+			if it.t > since and it.by ~= "web" and (not cat or category(id) == cat) then refs[#refs + 1] = { h, id } end
 		end
 	end
 	return refs
@@ -642,7 +642,7 @@ local function onCategoryRequest(key, id, since)
 		if best ~= me or inCombat() then return end
 		for _, h in ipairs(HOUSES) do
 			local it = db.houses[h].items[id]
-			if it and it.t > since then
+			if it and it.t > since and it.by ~= "web" then
 				addonSend(("F|%s|%s|%s|%s"):format(b36(it.t), it.by, h, encodeEntry(h, id)), "ALERT")
 			end
 		end
