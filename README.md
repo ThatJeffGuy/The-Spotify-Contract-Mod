@@ -29,7 +29,7 @@ Type `/tsc` for status: items stored for each auction house, when the website pr
 
 ## Install
 
-1. Download the zip from the [Reprise price site](https://reprise.wubcord.app/#item=2589) (the panel under any item). That zip has the current prices built in, so you're up to date the moment you log in. The zip on the [Releases](../../releases) page works too, but starts empty and fills in from your guild over about 5 to 15 minutes.
+1. Download the zip from the [Releases](../../releases/latest) page or the [Reprise price site](https://reprise.wubcord.app/#item=2589) (the panel under any item). Both are rebuilt with the current auction house prices built in (the release zip every 30 minutes), so after logging in you only catch up on the last hour's changes.
 2. Extract the `TheSpotifyContract` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
 3. Restart the game, and make sure **The Spotify Contract** is ticked in the AddOns list.
 
