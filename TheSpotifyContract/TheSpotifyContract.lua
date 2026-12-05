@@ -5,7 +5,7 @@
   Author:   Jeff Wilton (ThatJeffGuy on GitHub)
   In game:  Joe Roegan, Horde
   Project:  https://github.com/ThatJeffGuy/The-Spotify-Contract-Mod
-  Version:  1.0.0
+  Version:  1.1.0
   License:  MIT
 ]]
 
@@ -240,6 +240,30 @@ local function merge(h, id, t, low, qty, n, by, med)
 	end
 	if qty > 0 then recordDay(house, id, t, low, med) end
 	if t > house.newest then house.newest = t end
+end
+
+local function loadWebData()
+	local w = TheSpotifyContractWeb
+	if type(w) ~= "table" or type(w.t) ~= "number" or type(w.data) ~= "string" then return end
+	if (db.webT or 0) >= w.t then return end
+	local pat = "(%a)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|([%d=,]*)"
+	local count = 0
+	for h, id, t, low, qty, n, med, days in w.data:gmatch(pat) do
+		local house = db.houses[h]
+		if house then
+			id, t = tonumber(id), tonumber(t)
+			merge(h, id, t, tonumber(low), tonumber(qty), tonumber(n), "web", tonumber(med))
+			for y, m, d, v in days:gmatch("(%d%d%d%d)(%d%d)(%d%d)=(%d+)") do
+				local dt = time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 23 })
+				recordDay(house, id, math.min(dt, t), tonumber(v), tonumber(v))
+			end
+			if t > (house.scans.web or 0) then house.scans.web = t end
+			count = count + 1
+		end
+	end
+	db.webT = w.t
+	for _, h in ipairs(HOUSES) do pruneHistory(db.houses[h]) end
+	print(("|cff33ff99The Spotify Contract|r: loaded %d prices from the website (%s)."):format(count, date("%b %d %H:%M", w.t)))
 end
 
 local function weightedMedian(listings)
@@ -867,7 +891,7 @@ for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "CHAT_MSG_GUILD", "CHAT_MSG
 end
 frame:SetScript("OnEvent", function(_, event, ...)
 	if event == "ADDON_LOADED" then
-		if ... == ADDON then initDB() end
+		if ... == ADDON then initDB() loadWebData() end
 	elseif event == "PLAYER_LOGIN" then
 		local first, second = UnitFullName("player")
 		meShort = first or UnitName("player")
