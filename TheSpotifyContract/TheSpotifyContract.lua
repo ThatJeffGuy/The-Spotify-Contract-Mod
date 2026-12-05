@@ -244,6 +244,7 @@ end
 
 local function loadWebData()
 	local w = TheSpotifyContractWeb
+	TheSpotifyContractWeb = nil
 	if type(w) ~= "table" or type(w.t) ~= "number" or type(w.data) ~= "string" then return end
 	if (db.webT or 0) >= w.t then return end
 	local pat = "(%a)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|([%d=,]*)"
