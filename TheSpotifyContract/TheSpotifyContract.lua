@@ -5,7 +5,7 @@
   Author:   Jeff Wilton (ThatJeffGuy on GitHub)
   In game:  Joe Roegan, Horde
   Project:  https://github.com/ThatJeffGuy/The-Spotify-Contract-Mod
-  Version:  1.1.0
+  Version:  2.0.0
   License:  MIT
 ]]
 
@@ -28,6 +28,9 @@ local online
 local incoming = {}
 local guildSentAt = {}
 local stats = { sent = 0, sentBytes = 0, recv = 0, recvBytes = 0, ignored = 0 }
+local missed = false
+local askedOnce = false
+local pendingWeb
 
 local B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
 local function b36(n)
@@ -123,8 +126,13 @@ local function inCombat()
 	return (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player"))
 end
 
+local function inInstance()
+	local inside = IsInInstance and IsInInstance()
+	return inside and true or false
+end
+
 local function eligible()
-	return IsResting() and not inCombat()
+	return not inCombat() and not inInstance()
 end
 
 local function peerEligible(name)
@@ -219,6 +227,7 @@ local function initDB()
 		local house = db.houses[h] or newHouse()
 		db.houses[h] = house
 		house.hist = house.hist or {}
+		house.scans.web = nil
 		pruneHistory(house)
 	end
 	db.syncedUntil = db.syncedUntil or 0
@@ -240,6 +249,7 @@ local function merge(h, id, t, low, qty, n, by, med)
 	end
 	if qty > 0 then recordDay(house, id, t, low, med) end
 	if t > house.newest then house.newest = t end
+	if by == "web" and t > (house.webT or 0) then house.webT = t end
 end
 
 local function loadWebData()
@@ -248,21 +258,32 @@ local function loadWebData()
 	if type(w) ~= "table" or type(w.t) ~= "number" or type(w.data) ~= "string" then return end
 	if (db.webT or 0) >= w.t then return end
 	local pat = "(%a)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|([%d=,]*)"
-	local count = 0
+	local count, changed, newest = 0, {}, nil
 	for h, id, t, low, qty, n, med, days in w.data:gmatch(pat) do
 		local house = db.houses[h]
 		if house then
-			id, t = tonumber(id), tonumber(t)
-			merge(h, id, t, tonumber(low), tonumber(qty), tonumber(n), "web", tonumber(med))
+			id, t, low, qty, med = tonumber(id), tonumber(t), tonumber(low), tonumber(qty), tonumber(med)
+			local cur = house.items[id]
+			if not newest or t > newest then newest = t end
+			if cur and t > cur.t and cur.low == low and (cur.med or 0) == med and (cur.qty > 0) == (qty > 0) then
+				-- same price as before: keep its old time so catch-ups don't resend it; the reply's age comes from house.webT
+				cur.qty, cur.n = qty, math.min(tonumber(n), qty)
+				recordDay(house, id, t, low, med)
+				if t > (house.webT or 0) then house.webT = t end
+			else
+				if not cur or t > cur.t then changed[#changed + 1] = { h, id } end
+				merge(h, id, t, low, qty, tonumber(n), "web", med)
+			end
 			for y, m, d, v in days:gmatch("(%d%d%d%d)(%d%d)(%d%d)=(%d+)") do
 				local dt = time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 23 })
 				recordDay(house, id, math.min(dt, t), tonumber(v), tonumber(v))
 			end
-			if t > (house.scans.web or 0) then house.scans.web = t end
 			count = count + 1
 		end
 	end
 	db.webT = w.t
+	if newest and newest > db.syncedUntil then db.syncedUntil = newest end
+	if not w.zip then pendingWeb = changed end  -- a zip download is everyone's starting point, only the live feed is news
 	for _, h in ipairs(HOUSES) do pruneHistory(db.houses[h]) end
 	print(("|cff33ff99The Spotify Contract|r: loaded %d prices from the website (%s)."):format(count, date("%b %d %H:%M", w.t)))
 end
@@ -282,7 +303,13 @@ end
 local function encodeEntry(h, id)
 	local house = db.houses[h]
 	local it = house.items[id]
-	return table.concat({ b36(id), b36(it.low), b36(it.qty), b36(it.n), b36(it.med or 0) }, ",")
+	local e = { b36(id), b36(it.low), b36(it.qty), b36(it.n), b36(it.med or 0) }
+	local days = house.hist[id] or {}
+	for i = 1, HIST_DAYS - 1 do
+		local d = days[dayKey(it.t - i * 86400)]
+		e[#e + 1] = b36(d and d.v or 0)
+	end
+	return table.concat(e, ",")
 end
 
 local function sortRefs(refs)
@@ -302,16 +329,11 @@ local function sendQueueBusy()
 end
 
 local function canMove(s)
-	if s.kind == "F" then
-		if inCombat() then return false, "you're in combat" end
-		if not anyPeerCalm() then return false, "every other member is in combat or offline" end
-	else
-		if not eligible() then return false, "you're not resting, or in combat" end
-		if s.target then
-			if not peerEligible(s.target) then return false, s.target .. " isn't eligible" end
-		elseif not anyPeerEligible() then
-			return false, "no other eligible members online"
-		end
+	if not eligible() then return false, "you're in combat or in an instance" end
+	if s.target then
+		if not peerEligible(s.target) then return false, s.target .. " is busy (combat or instance)" end
+	elseif not anyPeerEligible() then
+		return false, "no other members with the addon are free right now"
 	end
 	if sendQueueBusy() then return false, "waiting for the send queue" end
 	return true
@@ -565,7 +587,7 @@ local function refsNewerThan(since, cat)
 	local refs = {}
 	for _, h in ipairs(HOUSES) do
 		for id, it in pairs(db.houses[h].items) do
-			if it.t > since and it.by ~= "web" and (not cat or category(id) == cat) then refs[#refs + 1] = { h, id } end
+			if it.t > since and (not cat or category(id) == cat) then refs[#refs + 1] = { h, id } end
 		end
 	end
 	return refs
@@ -605,6 +627,10 @@ local function onCatchUpRequest(requester, since)
 				if not queued[k] and (guildSentAt[k] or 0) < asked then refs[#refs + 1] = r end
 			end
 			startTransfer(refs, "catch-up for " .. requester, true, requester)
+			for _, h in ipairs(HOUSES) do
+				local wt = db.houses[h].webT
+				if wt and wt > since then addonSend(("E|%s|web|%s"):format(b36(wt), h), "BULK", requester) end
+			end
 		end
 		C_Timer.After(1.5, serve)
 	end)
@@ -642,7 +668,7 @@ local function onCategoryRequest(key, id, since)
 		if best ~= me or inCombat() then return end
 		for _, h in ipairs(HOUSES) do
 			local it = db.houses[h].items[id]
-			if it and it.t > since and it.by ~= "web" then
+			if it and it.t > since then
 				addonSend(("F|%s|%s|%s|%s"):format(b36(it.t), it.by, h, encodeEntry(h, id)), "ALERT")
 			end
 		end
@@ -654,13 +680,25 @@ end
 
 local function requestCatchUp()
 	if not eligible() then return end
+	askedOnce, missed = true, false
 	addonSend("R|" .. b36(db.syncedUntil), "NORMAL")
 end
 
+local function markMissed(t)
+	stats.ignored = stats.ignored + 1
+	missed = true
+	if t and t - 1 < db.syncedUntil then db.syncedUntil = t - 1 end
+end
+
 local function mergeEntries(h, t, by, body)
+	local house = db.houses[h]
 	for e in (body or ""):gmatch("[^;]+") do
-		local id, low, qty, n, med = strsplit(",", e)
-		merge(h, unb36(id), t, unb36(low), unb36(qty), unb36(n), by, unb36(med))
+		local id, low, qty, n, med, d1, d2 = strsplit(",", e)
+		id = unb36(id)
+		merge(h, id, t, unb36(low), unb36(qty), unb36(n), by, unb36(med))
+		for i, d in ipairs({ unb36(d1) or 0, unb36(d2) or 0 }) do
+			if id and d > 0 then recordDay(house, id, t - i * 86400, d, d) end
+		end
 	end
 end
 
@@ -697,8 +735,7 @@ local function onAddonMessage(prefix, msg, channel, sender)
 		if not t or not b or b == "" or not db.houses[c] then return end
 		local key = c .. "|" .. b .. "|" .. a
 		if not eligible() then
-
-			stats.ignored = stats.ignored + 1
+			markMissed(t)
 			incoming[key] = { ok = false }
 			return
 		end
@@ -707,7 +744,7 @@ local function onAddonMessage(prefix, msg, channel, sender)
 	elseif kind == "F" then
 		local t = unb36(a)
 		if not t or not b or b == "" or not db.houses[c] then return end
-		if inCombat() then stats.ignored = stats.ignored + 1 return end
+		if not eligible() then markMissed(t) return end
 		mergeEntries(c, t, b, d)
 	elseif kind == "E" then
 		local t, house = unb36(a), db.houses[c]
@@ -715,7 +752,9 @@ local function onAddonMessage(prefix, msg, channel, sender)
 		local inc = incoming[key]
 		incoming[key] = nil
 
-		if t and house and b and inc and inc.ok and eligible() and t <= time() + 3600 and t > (house.scans[b] or 0) then
+		if b == "web" and t and house and (not inc or inc.ok) and eligible() and t <= time() + 3600 then
+			if t > (house.webT or 0) then house.webT = t end
+		elseif t and house and b and b ~= "web" and inc and inc.ok and eligible() and t <= time() + 3600 and t > (house.scans[b] or 0) then
 			house.scans[b] = t
 		end
 	elseif kind == "R" then
@@ -768,12 +807,13 @@ local function answer(link, player, h)
 	if it then
 		local newest = 0
 		for _, t in pairs(house.scans) do if t > newest then newest = t end end
-		if it.t >= newest and it.qty > 0 and it.low > 0 then
+		local seen = it.by == "web" and (house.webT or it.t) or it.t
+		if seen >= newest and it.qty > 0 and it.low > 0 then
 			parts[#parts + 1] = ("Lowest %s (%d up)"):format(bigCoins(it.low), it.qty)
-			parts[#parts + 1] = ("Data is %s old."):format(age(it.t))
+			parts[#parts + 1] = ("Data is %s old."):format(age(seen))
 		else
 			parts[#parts + 1] = "None up now"
-			parts[#parts + 1] = ("Data is %s old."):format(age(newest))
+			parts[#parts + 1] = ("Data is %s old."):format(age(math.max(newest, seen)))
 		end
 	end
 
@@ -833,11 +873,15 @@ SlashCmdList.THESPOTIFYCONTRACT = function()
 			house.newest > 0 and (date("%b %d %H:%M", house.newest) .. " (" .. ago(house.newest) .. ")") or "none"))
 		for who, t in pairs(house.scans) do print(("    scanner %s: %s (%s)"):format(who, date("%b %d %H:%M", t), ago(t))) end
 	end
-	print("  you: " .. (eligible() and "eligible to sync" or (inCombat() and "in combat, not syncing" or "not resting, full sync off")))
+	print("  you: " .. (eligible() and "syncing" or (inCombat() and "in combat, sync paused" or "in an instance, sync paused")))
+	for _, h in ipairs(HOUSES) do
+		local wt = db.houses[h].webT
+		if wt then print(("  website prices, %s AH: %s (%s)"):format(houseName(h), date("%b %d %H:%M", wt), ago(wt))) end
+	end
 	local ok = {}
 	for name in pairs(peers) do if peerEligible(name) then ok[#ok + 1] = name end end
 	table.sort(ok)
-	print(("  eligible members: %s"):format(#ok > 0 and table.concat(ok, ", ") or "none"))
+	print(("  members free to sync: %s"):format(#ok > 0 and table.concat(ok, ", ") or "none"))
 	if building then print(("  summarising your latest Auctioneer %s AH scan..."):format(houseName(building))) end
 	if sending then
 		local moving, why = canMove(sending)
@@ -871,12 +915,12 @@ local function eligibilityChanged()
 		local became = now and not lastAnnounced
 		lastAnnounced, lastFight = now, fight
 		addonSend(("S|%s|%s"):format(now and "1" or "0", fight and "1" or "0"), "NORMAL")
-		if became then C_Timer.After(2, requestCatchUp) end
+		if became and (missed or not askedOnce) then C_Timer.After(2, requestCatchUp) end
 	end)
 end
 
 local function tickSynced()
-	if not eligible() then return end
+	if not eligible() or missed then return end
 	local upTo = time()
 	for key in pairs(incoming) do
 		local t = unb36(key:match("|([^|]+)$"))
@@ -887,7 +931,7 @@ end
 
 local frame = CreateFrame("Frame")
 for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "CHAT_MSG_GUILD", "CHAT_MSG_ADDON",
-	"PLAYER_UPDATE_RESTING", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "GUILD_ROSTER_UPDATE" }) do
+	"PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "GUILD_ROSTER_UPDATE" }) do
 	frame:RegisterEvent(e)
 end
 frame:SetScript("OnEvent", function(_, event, ...)
@@ -907,8 +951,20 @@ frame:SetScript("OnEvent", function(_, event, ...)
 			if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
 		end)
 		C_Timer.NewTicker(15, shareOwnScan)
+		C_Timer.After(20, function()
+			for _, h in ipairs(HOUSES) do
+				local refs = {}
+				for _, r in ipairs(pendingWeb or {}) do if r[1] == h then refs[#refs + 1] = r end end
+				if #refs > 0 then
+					startTransfer(refs, ("website prices, %s AH"):format(houseName(h)), true)
+				elseif pendingWeb and db.houses[h].webT then
+					addonSend(("E|%s|web|%s"):format(b36(db.houses[h].webT), h), "BULK")  -- nothing changed, still fresh
+				end
+			end
+			pendingWeb = nil
+		end)
 		hookAuctionator()
-	elseif event == "PLAYER_UPDATE_RESTING" or event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+	elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
 		if me then eligibilityChanged() end
 	elseif event == "GUILD_ROSTER_UPDATE" then
 		refreshRoster()
