@@ -151,8 +151,11 @@ local want = { H = count(joe, "H"), N = count(joe, "N") }
 msgs = 0
 local zipf = os.tmpname(); local zh = io.open(zipf, "w"); zh:write((src:gsub("t = (%d+),", "t = %1, zip = true,"))); zh:close()
 local eve = login(newClient("Eve", "Zipper", nil, zipf))
-local secs, m = timeToSync(eve, want)
-say("Eve (zip, 1 h old): fully synced in %s s, %d messages", tostring(secs), m)
+local t0, m0 = now, msgs
+runUntil(now + 120)
+say("Eve after 2 min: %d messages to her, has %d of 300 newer prices (expected 0: skipped catch-up)", msgs - m0, ok(eve))
+local secs, m = nil, msgs - m0
+say("Eve (zip, 1 h old): synced in %s s, %d messages (zip installs skip the catch-up; the 300 come from the next update)", tostring(secs), m)
 local dan = login(newClient("Dan", "Empty", nil, nil))
 secs, m = timeToSync(dan, want)
 local bad, checked = 0, 0

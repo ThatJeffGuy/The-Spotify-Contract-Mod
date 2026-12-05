@@ -327,7 +327,10 @@ local function loadWebData()
 		end
 	end
 	db.webT = w.t
-	if newest and newest > db.syncedUntil then db.syncedUntil = newest end
+	-- A zip (site download or nightly release) is the starting point: skip the catch-up of everything that changed
+	-- since it was built; the hourly updates refresh those prices as they change. Saves a long first sync.
+	local upTo = w.zip and math.max(newest or 0, time()) or newest
+	if upTo and upTo > db.syncedUntil then db.syncedUntil = upTo end
 	if not w.zip then pendingWeb = changed end  -- a zip download is everyone's starting point, only the live feed is news
 	for _, h in ipairs(HOUSES) do pruneHistory(db.houses[h]) end
 	print(("|cff33ff99The Spotify Contract|r: loaded %d prices from the website (%s)."):format(count, date("%b %d %H:%M", w.t)))
@@ -675,7 +678,7 @@ local function onCatchUpRequest(requester, since)
 	C_Timer.After(2 + math.random() * 4, function()
 		if claim.cancelled or not eligible() then serving[requester] = nil return end
 		claim.claimed = true
-		addonSend(("C|%s|%s"):format(requester, b36(since)), "NORMAL")
+		addonSend(("C|%s|%s|%s"):format(requester, b36(since), b36(newestAll())), "NORMAL")
 		local function serve()
 			if building then return C_Timer.After(5, serve) end
 			serving[requester] = nil
@@ -829,8 +832,12 @@ local function onAddonMessage(prefix, msg, channel, sender)
 	elseif kind == "R" then
 		onCatchUpRequest(from, unb36(a) or 0)
 	elseif kind == "C" then
+		-- several members offered to serve a catch-up: the one with the newest data serves it
 		local claim = serving[a]
-		if claim and (not claim.claimed or from < me) then claim.cancelled = true end
+		if claim then
+			local theirs, mine = unb36(c) or 0, newestAll()
+			if theirs > mine or (theirs == mine and (not claim.claimed or from < me)) then claim.cancelled = true end
+		end
 	elseif kind == "K" then
 		local id = unb36(b)
 		if a and id then onCategoryRequest(a, id, unb36(c) or 0) end
