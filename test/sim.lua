@@ -146,6 +146,16 @@ local secs, m = timeToSync(eve, want)
 say("Eve (zip, 1 h old): fully synced in %s s, %d messages", tostring(secs), m)
 local dan = login(newClient("Dan", "Empty", nil, nil))
 secs, m = timeToSync(dan, want)
+local bad, checked = 0, 0
+for _, h in ipairs({ "H", "N" }) do
+	for id, a in pairs(joe.env.TheSpotifyContractDB.houses[h].items) do
+		local b = dan.env.TheSpotifyContractDB.houses[h].items[id]
+		checked = checked + 1
+		if not b or b.low ~= a.low or b.med ~= a.med or b.qty ~= a.qty or b.n ~= a.n then bad = bad + 1 end
+	end
+end
+say("Dan vs Joe: %d items compared, %d different", checked, bad)
+assert(bad == 0, "packed transfer changed values")
 say("Dan (no prices): fully synced in %s s (%.1f min), %d messages", tostring(secs), (secs or 0) / 60, m)
 -- 4) guild question answered from synced data (everyone but Dan offline so Dan answers)
 for _, o in ipairs({ joe, bree, cat, eve }) do o.online = false end

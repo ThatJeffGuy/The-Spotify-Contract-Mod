@@ -11,7 +11,7 @@
 
 local ADDON = ...
 local TRIGGER = "?"
-local PREFIX = "TSC1"
+local PREFIX = "TSC2"
 local CHUNK = 240
 local SEND_INTERVAL = 1.0
 local HOUSES = { "H", "N" }
@@ -45,6 +45,38 @@ local function b36(n)
 	return s
 end
 local function unb36(s) return tonumber(s or "", 36) end
+
+-- Packed numbers for price data: printable characters except "|", split into 46 "more digits follow"
+-- and 46 "last digit" characters, so numbers need no separators (about half the size of base-36 + commas).
+local VB, VC, VF, VD = 46, {}, {}, {}
+do
+	local k = 0
+	for c = 33, 126 do
+		if c ~= 124 and k < 2 * VB then
+			if k < VB then VC[k] = string.char(c) else VF[k - VB] = string.char(c) end
+			VD[c] = { k % VB, k >= VB }
+			k = k + 1
+		end
+	end
+end
+local function vput(out, n)
+	n = math.floor(math.max(0, tonumber(n) or 0))
+	while n >= VB do
+		out[#out + 1] = VC[n % VB]
+		n = math.floor(n / VB)
+	end
+	out[#out + 1] = VF[n]
+end
+local function vread(s)
+	local nums, v, mul = {}, 0, 1
+	for i = 1, #s do
+		local d = VD[s:byte(i)]
+		if not d then return nums end
+		v, mul = v + d[1] * mul, mul * VB
+		if d[2] then nums[#nums + 1], v, mul = v, 0, 1 end
+	end
+	return nums
+end
 
 local function fullName(name)
 	return (tostring(name):gsub("%-", " "))
@@ -300,16 +332,22 @@ local function weightedMedian(listings)
 	end
 end
 
-local function encodeEntry(h, id)
+local ENTRY_NUMS = 7  -- id gap, low, qty, n, med, then the two previous days' medians
+local function encodeEntry(h, id, prevId)
 	local house = db.houses[h]
 	local it = house.items[id]
-	local e = { b36(id), b36(it.low), b36(it.qty), b36(it.n), b36(it.med or 0) }
+	local e = {}
+	vput(e, id - (prevId or 0))
+	vput(e, it.low)
+	vput(e, it.qty)
+	vput(e, it.n)
+	vput(e, it.med or 0)
 	local days = house.hist[id] or {}
 	for i = 1, HIST_DAYS - 1 do
 		local d = days[dayKey(it.t - i * 86400)]
-		e[#e + 1] = b36(d and d.v or 0)
+		vput(e, d and d.v or 0)
 	end
-	return table.concat(e, ",")
+	return table.concat(e)
 end
 
 local function sortRefs(refs)
@@ -365,19 +403,19 @@ local function nextChunk()
 	local first = db.houses[h0].items[id0]
 	local t, by = first.t, first.by
 	if not s.last or t >= s.last.t then s.last = { t = t, by = by, h = h0 } end
-	local parts, len = {}, 0
+	local parts, len, prev = {}, 0, 0
 	while s.pos <= #s.refs do
 		local h, id = s.refs[s.pos][1], s.refs[s.pos][2]
 		local it = db.houses[h].items[id]
 		if h ~= h0 or it.t ~= t or it.by ~= by then break end
-		local e = encodeEntry(h, id)
-		if len + #e + 1 > CHUNK - 12 - #by then break end
+		local e = encodeEntry(h, id, prev)
+		if len + #e > CHUNK - 12 - #by then break end
 		parts[#parts + 1] = e
-		len = len + #e + 1
+		len, prev = len + #e, id
 		s.pos = s.pos + 1
 		if not s.target then guildSentAt[h .. id] = time() end
 	end
-	addonSend(("%s|%s|%s|%s|%s"):format(s.kind or "D", b36(t), by, h0, table.concat(parts, ";")), "BULK", s.target)
+	addonSend(("%s|%s|%s|%s|%s"):format(s.kind or "D", b36(t), by, h0, table.concat(parts)), "BULK", s.target)
 end
 
 local transferTicker
@@ -692,12 +730,13 @@ end
 
 local function mergeEntries(h, t, by, body)
 	local house = db.houses[h]
-	for e in (body or ""):gmatch("[^;]+") do
-		local id, low, qty, n, med, d1, d2 = strsplit(",", e)
-		id = unb36(id)
-		merge(h, id, t, unb36(low), unb36(qty), unb36(n), by, unb36(med))
-		for i, d in ipairs({ unb36(d1) or 0, unb36(d2) or 0 }) do
-			if id and d > 0 then recordDay(house, id, t - i * 86400, d, d) end
+	local v, id = vread(body or ""), 0
+	for i = 1, #v - ENTRY_NUMS + 1, ENTRY_NUMS do
+		id = id + v[i]
+		merge(h, id, t, v[i + 1], v[i + 2], v[i + 3], by, v[i + 4])
+		for k = 1, HIST_DAYS - 1 do
+			local d = v[i + 4 + k]
+			if d > 0 then recordDay(house, id, t - k * 86400, d, d) end
 		end
 	end
 end
