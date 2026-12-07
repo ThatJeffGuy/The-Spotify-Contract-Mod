@@ -2,7 +2,7 @@
 
 A World of Warcraft **Forever** addon that answers price checks in guild chat. A guildmate types `? [item]` in guild chat and gets a whisper back with that item's auction house price.
 
-Prices come from two places: the full auction house data published by Blizzard (through the [Reprise price site](https://reprise.wubcord.app/#prices)), and the scans of every guild member running the addon. Guild members pass new prices to each other in the background, so nobody has to run anything outside the game.
+Prices come from two places: the full auction house data published by Blizzard (through the guild's price site), and the scans of every guild member running the addon. Guild members pass new prices to each other in the background, so nobody has to run anything outside the game.
 
 ## Usage
 
@@ -29,7 +29,7 @@ Type `/tsc` for status: items stored for each auction house, when the website pr
 
 ## Install
 
-1. Download the zip from the [Releases](../../releases/latest) page or the [Reprise Price Checker](https://reprise.wubcord.app/#prices) (open the **Price addon: The Spotify Contract** box below the search). Both come with auction house prices built in (the release zip is rebuilt every night, the site builds one when you click). The addon starts from those prices and your guild's hourly updates refresh them as they change, so there's no long first sync.
+1. Download the zip from the [Releases](../../releases/latest) page. It comes with auction house prices built in (rebuilt every night). The addon starts from those prices and your guild's hourly updates refresh them as they change, so there's no long first sync.
 2. Extract the `TheSpotifyContract` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
 3. Restart the game, and make sure **The Spotify Contract** is ticked in the AddOns list.
 
@@ -50,7 +50,7 @@ The daily price is the **quantity-weighted median** of all listings: the unit pr
 
 Data is shared quietly over addon messages, anywhere in the world. It pauses **in combat** and **inside dungeons, raids and battlegrounds**, and catches up afterwards.
 
-- **Website prices:** one member's PC downloads the full auction house data from the Reprise site every 10 minutes. When that member logs in or types `/reload`, their addon shares the prices that changed since last time with everyone online. About once an hour Blizzard publishes new data, and a few hundred to a few thousand prices change.
+- **Website prices:** one member's PC downloads the full auction house data from the price site every 10 minutes. When that member logs in or types `/reload`, their addon shares the prices that changed since last time with everyone online. About once an hour Blizzard publishes new data, and a few hundred to a few thousand prices change.
 - **After a scan:** a member's own Auctioneer or Auctionator scan is shared with the guild the same way. The newest price for an item wins, wherever it came from.
 - **Catch-up:** when you log in, or after a fight or a dungeon, you get what you missed, privately.
 - **On a question:** the answering member first checks for newer data in that item's AH subcategory (for example Consumables › Food & Drink).
