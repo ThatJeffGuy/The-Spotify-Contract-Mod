@@ -230,7 +230,8 @@ local function newHouse()
 	return { items = {}, scans = {}, hist = {}, newest = 0, lastSent = 0 }
 end
 
-local HIST_DAYS = 3
+local HIST_DAYS = 3   -- days in the "3-day avg" and in each synced entry (wire format: keep at 3)
+local KEEP_DAYS = 30  -- days of history kept in SavedVariables
 local function dayKey(t) return date("%Y%m%d", t) end
 
 local function recordDay(house, id, t, low, med)
@@ -257,7 +258,7 @@ end
 
 local function pruneHistory(house)
 	local keep = {}
-	for i = 0, HIST_DAYS - 1 do keep[dayKey(time() - i * 86400)] = true end
+	for i = 0, KEEP_DAYS - 1 do keep[dayKey(time() - i * 86400)] = true end
 	for id, days in pairs(house.hist) do
 		for d in pairs(days) do if not keep[d] then days[d] = nil end end
 		if not next(days) then house.hist[id] = nil end

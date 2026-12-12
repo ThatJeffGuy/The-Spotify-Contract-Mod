@@ -2,7 +2,7 @@
 ## Title: The Spotify Contract
 ## Notes: Auction house prices in game, shared between guild members. "? [item]" in guild chat, /tsc for status.
 ## Author: Jeff Wilton (Joe Roegan)
-## Version: 2.0.0
+## Version: 2.1.0
 ## X-Website: https://github.com/ThatJeffGuy/The-Spotify-Contract-Mod
 ## X-License: MIT
 ## OptionalDeps: Auctionator, Auc-Advanced, RareScanner
