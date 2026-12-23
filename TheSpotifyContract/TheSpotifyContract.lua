@@ -5,11 +5,12 @@
   Author:   Jeff Wilton (ThatJeffGuy on GitHub)
   In game:  Joe Roegan, Horde
   Project:  https://github.com/ThatJeffGuy/The-Spotify-Contract-Mod
-  Version:  2.0.0
+  Version:  2.2.0
   License:  MIT
 ]]
 
-local ADDON = ...
+local ADDON, ns = ...
+ns = ns or {}
 local TRIGGER = "?"
 -- Price data goes out on several prefixes at once ("lanes"). If the game throttles per prefix this multiplies
 -- the speed; the moment it reports a throttle we drop a lane and resend the refused message. 3 lanes of
@@ -277,6 +278,9 @@ local function initDB()
 		pruneHistory(house)
 	end
 	db.syncedUntil = db.syncedUntil or 0
+	if db.dmQueries == nil then db.dmQueries = false end
+	db.eggs = db.eggs or { { name = "Joe Roegan", reply = "Priceless" } }
+	ns.db = db
 end
 
 local function newestAll()
@@ -897,15 +901,53 @@ local function answer(link, player, h)
 	whisper(table.concat(parts, " || "), player)
 end
 
-local function onGuildChat(text, player)
+local function normName(s)
+	return (s:lower():gsub("%-", " "):gsub("%s+", " "):match("^%s*(.-)%s*$"))
+end
+
+-- "?Joe Roegan" (any case, space after "?" optional, "-" works as the space) → that name's configured reply.
+local function eggReply(text)
+	if not db or text:sub(1, 1) ~= TRIGGER or text:find("|H", 1, true) then return end
+	local asked = normName(text:sub(2))
+	if asked == "" then return end
+	for _, e in ipairs(db.eggs) do
+		if e.name and e.reply and e.reply ~= "" and normName(e.name) == asked then
+			return (e.reply:gsub("|", "||"))
+		end
+	end
+end
+
+-- What a "?" message asks for: items (with house) or an easter-egg reply. nil if it is not a question.
+local function parseQuestion(text, player)
 	if issecretvalue and (issecretvalue(text) or issecretvalue(player)) then return end
 	if type(text) ~= "string" or type(player) ~= "string" then return end
 	text = text:match("^%s*(.-)$")
+	local egg = eggReply(text)
+	if egg then return { egg = egg } end
 	if text:sub(1, 1) ~= TRIGGER or not text:find("|Hitem:", 1, true) then return end
-
-	local h = text:sub(2):lower():match("^%s*pvp") and "N" or "H"
 	local items = getItems(text)
 	if #items == 0 then return end
+	return { items = items, h = text:sub(2):lower():match("^%s*pvp") and "N" or "H" }
+end
+
+local function isDMQuestion(text, player)
+	return db and db.dmQueries and parseQuestion(text, player) ~= nil
+end
+
+-- Whispered questions reach only us, so no claim round with other members: answer straight away.
+local function onWhisper(text, player)
+	if not (db and db.dmQueries) then return end
+	local q = parseQuestion(text, player)
+	if not q then return end
+	if q.egg then return whisper(q.egg, player) end
+	for _, item in ipairs(q.items) do answer(item.link, player, q.h) end
+end
+
+local function onGuildChat(text, player)
+	local q = parseQuestion(text, player)
+	if not q then return end
+	text = text:match("^%s*(.-)$")
+	local h, items = q.h, q.items or {}
 
 	local key = hash(player .. "\1" .. text)
 	local p = {}
@@ -919,9 +961,10 @@ local function onGuildChat(text, player)
 			pendingAnswers[key] = nil
 			if p.cancelled then return end
 			local function reply()
+				if q.egg then return whisper(q.egg, player) end
 				for _, item in ipairs(items) do answer(item.link, player, h) end
 			end
-			if inCombat() or not anyPeerCalm() then return reply() end
+			if q.egg or inCombat() or not anyPeerCalm() then return reply() end
 
 			local asked = {}
 			for i, item in ipairs(items) do
@@ -940,7 +983,8 @@ local function onGuildChat(text, player)
 end
 
 SLASH_THESPOTIFYCONTRACT1 = "/tsc"
-SlashCmdList.THESPOTIFYCONTRACT = function()
+SlashCmdList.THESPOTIFYCONTRACT = function(msg)
+	if (msg or ""):lower():match("^%s*config") and ns.openOptions then return ns.openOptions() end
 	print("|cff33ff99The Spotify Contract|r")
 	for _, h in ipairs(HOUSES) do
 		local house = db.houses[h]
@@ -983,6 +1027,10 @@ local function hideSent(_, _, msg)
 end
 local addFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
 addFilter("CHAT_MSG_WHISPER_INFORM", hideSent)
+-- With DM questions on, the incoming "?" whispers are hidden too; our answers already are (hideSent).
+addFilter("CHAT_MSG_WHISPER", function(_, _, msg, player)
+	if isDMQuestion(msg, player) then return true end
+end)
 
 local lastAnnounced, lastFight
 local announceTimer
@@ -1010,7 +1058,7 @@ local function tickSynced()
 end
 
 local frame = CreateFrame("Frame")
-for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "CHAT_MSG_GUILD", "CHAT_MSG_ADDON",
+for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "CHAT_MSG_GUILD", "CHAT_MSG_ADDON", "CHAT_MSG_WHISPER",
 	"PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "GUILD_ROSTER_UPDATE" }) do
 	frame:RegisterEvent(e)
 end
@@ -1051,6 +1099,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
 	elseif event == "CHAT_MSG_GUILD" then
 		local text, player = ...
 		onGuildChat(text, player)
+	elseif event == "CHAT_MSG_WHISPER" then
+		local text, player = ...
+		onWhisper(text, player)
 	elseif event == "CHAT_MSG_ADDON" then
 		onAddonMessage(...)
 	end

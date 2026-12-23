@@ -1,12 +1,14 @@
 ## Interface: 16001
 ## Title: The Spotify Contract
-## Notes: Auction house prices in game, shared between guild members. "? [item]" in guild chat, /tsc for status.
+## Notes: Auction house prices in game, shared between guild members. "? [item]" in guild chat, /tsc for status, /tsc config for options.
 ## Author: Jeff Wilton (Joe Roegan)
-## Version: 2.1.0
+## Version: 2.2.0
 ## X-Website: https://github.com/ThatJeffGuy/The-Spotify-Contract-Mod
 ## X-License: MIT
 ## OptionalDeps: Auctionator, Auc-Advanced, RareScanner
+## IconTexture: Interface\AddOns\TheSpotifyContract\icon
 ## SavedVariables: TheSpotifyContractDB
 
 WebData.lua
 TheSpotifyContract.lua
+TheSpotifyContractUI.lua

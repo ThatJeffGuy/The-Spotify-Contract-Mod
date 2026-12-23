@@ -27,6 +27,11 @@ Linking several items in one message gets one reply line for each. Only messages
 
 Type `/tsc` for status: items stored for each auction house, when the website prices were last updated, who scanned and when, whether you're syncing, how many send lanes are in use, and messages sent and received this session.
 
+Type `/tsc config`, click the minimap button or use the AddOn compartment to open the options:
+
+- **Whispered questions:** when on, anyone can whisper you `? [item]` and you answer directly. Off by default. The question and reply whispers are hidden from your chat.
+- **Easter eggs:** `?Full Name` (no item link) gets a set reply instead of a price. Add, edit or remove names in the options window.
+
 ## Install
 
 1. Download the zip from the [Releases](../../releases/latest) page. It comes with auction house prices built in (rebuilt every night). The addon starts from those prices and your guild's hourly updates refresh them as they change, so there's no long first sync.
