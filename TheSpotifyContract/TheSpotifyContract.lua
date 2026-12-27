@@ -109,16 +109,26 @@ local function hash(s)
 	return b36(h)
 end
 
-local function whisper(msg, player)
+-- toGuild: answer in guild chat (db.replyInGuild) instead of whispering the asker.
+local function whisper(msg, player, toGuild)
+	local channel = toGuild and "GUILD" or "WHISPER"
+	if toGuild then player = nil end
 
 	sentMessages[msg] = true
 	sentMessages[(msg:gsub("||", "|"))] = true
 
 	if ChatThrottleLib then
-		ChatThrottleLib:SendChatMessage("ALERT", "TheSpotifyContract", msg, "WHISPER", nil, player)
+		ChatThrottleLib:SendChatMessage("ALERT", "TheSpotifyContract", msg, channel, nil, player)
 	else
-		(C_ChatInfo.SendChatMessage or SendChatMessage)(msg, "WHISPER", nil, player)
+		(C_ChatInfo.SendChatMessage or SendChatMessage)(msg, channel, nil, player)
 	end
+end
+
+-- Dev monitor: with db.showAddonMsgs on, every addon message we send or receive is printed.
+local function devShow(dir, lane, who, msg)
+	if not (ns.db and ns.db.showAddonMsgs) then return end
+	if #msg > 120 then msg = msg:sub(1, 120) .. "..." end
+	DEFAULT_CHAT_FRAME:AddMessage(("|cff33ff99TSC|r %s %s %s: %s"):format(dir, LANES[lane or 1], who, (msg:gsub("|", "||"))))
 end
 
 -- Returns "ok", "throttled" (the game refused it: resend later) or nil when not in a guild.
@@ -138,6 +148,7 @@ local function addonSend(msg, prio, target, lane)
 		end
 	end
 	stats.sent, stats.sentBytes = stats.sent + 1, stats.sentBytes + #msg
+	devShow("|cffffcc00out|r", lane, target or "guild", msg)
 	return "ok"
 end
 
@@ -279,6 +290,9 @@ local function initDB()
 	end
 	db.syncedUntil = db.syncedUntil or 0
 	if db.dmQueries == nil then db.dmQueries = false end
+	if db.guildQueries == nil then db.guildQueries = true end
+	if db.replyInGuild == nil then db.replyInGuild = false end
+	if db.showAddonMsgs == nil then db.showAddonMsgs = false end
 	db.eggs = db.eggs or { { name = "Joe Roegan", reply = "Priceless" } }
 	ns.db = db
 end
@@ -783,6 +797,7 @@ local function onAddonMessage(prefix, msg, channel, sender)
 	if channel ~= "GUILD" and channel ~= "WHISPER" then return end
 	if issecretvalue and (issecretvalue(msg) or issecretvalue(sender)) then return end
 	local from = fullName(sender)
+	if not isMe(from) then devShow("|cff66ccffin|r", lane, from, msg) end
 	local kind, a, b, c, d = strsplit("|", msg, 5)
 
 	if kind == "Q" then
@@ -877,7 +892,7 @@ local function age(t)
 	return math.floor(m / 1440) .. " days"
 end
 
-local function answer(link, player, h)
+local function answer(link, player, h, toGuild)
 	local id = tonumber(link:match("|Hitem:(%d+)"))
 	local house = db.houses[h]
 	local label = h == "N" and "Neutral AH" or factionName()
@@ -898,7 +913,7 @@ local function answer(link, player, h)
 		end
 	end
 
-	whisper(table.concat(parts, " || "), player)
+	whisper(table.concat(parts, " || "), player, toGuild)
 end
 
 local function normName(s)
@@ -944,6 +959,7 @@ local function onWhisper(text, player)
 end
 
 local function onGuildChat(text, player)
+	if not (db and db.guildQueries) then return end
 	local q = parseQuestion(text, player)
 	if not q then return end
 	text = text:match("^%s*(.-)$")
@@ -961,8 +977,9 @@ local function onGuildChat(text, player)
 			pendingAnswers[key] = nil
 			if p.cancelled then return end
 			local function reply()
-				if q.egg then return whisper(q.egg, player) end
-				for _, item in ipairs(items) do answer(item.link, player, h) end
+				local g = db.replyInGuild
+				if q.egg then return whisper(q.egg, player, g) end
+				for _, item in ipairs(items) do answer(item.link, player, h, g) end
 			end
 			if q.egg or inCombat() or not anyPeerCalm() then return reply() end
 

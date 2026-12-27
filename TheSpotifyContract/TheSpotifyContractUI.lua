@@ -16,7 +16,7 @@ end
 
 local function build()
 	frame = CreateFrame("Frame", "TheSpotifyContractOptions", UIParent, "BasicFrameTemplateWithInset")
-	frame:SetSize(520, 420)
+	frame:SetSize(520, 492)
 	frame:SetPoint("CENTER")
 	frame:SetFrameStrata("DIALOG")
 	frame:SetMovable(true)
@@ -30,25 +30,35 @@ local function build()
 	title:SetText("The Spotify Contract")
 	if not frame.TitleText then title:SetPoint("TOP", 0, -5) end
 
-	local dm = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-	dm:SetPoint("TOPLEFT", 14, -32)
-	local dmText = dm.Text or dm:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	if not dm.Text then dmText:SetPoint("LEFT", dm, "RIGHT", 2, 0) end
-	dmText:SetText("Answer \"?\" questions sent by whisper (hidden from your chat)")
-	dm:SetScript("OnClick", function(self) ns.db.dmQueries = self:GetChecked() and true or false end)
+	local function check(y, key, label)
+		local c = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+		c:SetPoint("TOPLEFT", 14, y)
+		local t = c.Text or c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		if not c.Text then t:SetPoint("LEFT", c, "RIGHT", 2, 0) end
+		t:SetText(label)
+		c:SetScript("OnClick", function(self) ns.db[key] = self:GetChecked() and true or false end)
+		c.key = key
+		return c
+	end
+	local checks = {
+		check(-32, "guildQueries", "Answer \"?\" questions in guild chat"),
+		check(-56, "replyInGuild", "Reply to guild questions in guild chat (off: whisper the asker)"),
+		check(-80, "dmQueries", "Answer \"?\" questions sent by whisper (hidden from your chat)"),
+		check(-104, "showAddonMsgs", "Show addon messages in chat (dev monitor)"),
+	}
 
 	local head = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	head:SetPoint("TOPLEFT", 18, -72)
+	head:SetPoint("TOPLEFT", 18, -144)
 	head:SetText("Easter eggs: \"?Full Name\" in guild chat (or whisper) gets this reply")
 	local nameHead = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	nameHead:SetPoint("TOPLEFT", 24, -94)
+	nameHead:SetPoint("TOPLEFT", 24, -166)
 	nameHead:SetText("Full name")
 	local replyHead = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	replyHead:SetPoint("TOPLEFT", 194, -94)
+	replyHead:SetPoint("TOPLEFT", 194, -166)
 	replyHead:SetText("Reply")
 
 	local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-	scroll:SetPoint("TOPLEFT", 14, -108)
+	scroll:SetPoint("TOPLEFT", 14, -180)
 	scroll:SetSize(470, ROW_H * ROWS_SHOWN)
 	local list = CreateFrame("Frame", nil, scroll)
 	list:SetSize(470, 1)
@@ -84,7 +94,7 @@ local function build()
 	end
 
 	refresh = function()
-		dm:SetChecked(ns.db.dmQueries)
+		for _, c in ipairs(checks) do c:SetChecked(ns.db[c.key]) end
 		local eggs = ns.db.eggs
 		for i, e in ipairs(eggs) do
 			local r = row(i)

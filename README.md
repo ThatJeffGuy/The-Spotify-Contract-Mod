@@ -13,7 +13,7 @@ Type in **guild chat**, shift-clicking the item to link it:
 | `? [Major Healing Potion]` | Your faction's auction house (Horde or Alliance) |
 | `? PVP [Major Healing Potion]` | The neutral auction house (Booty Bay, Gadgetzan, Everlook) |
 
-The reply comes back as a whisper, one line per item:
+The reply comes back as a whisper (or in guild chat, see the options below), one line per item:
 
 ```
 [Major Healing Potion] | Horde: 3-day avg 27S 88C | Lowest 27S 84C (774 up) | Data is 5 minutes old.
@@ -29,8 +29,11 @@ Type `/tsc` for status: items stored for each auction house, when the website pr
 
 Type `/tsc config`, click the minimap button or use the AddOn compartment to open the options:
 
+- **Guild questions:** answer `? [item]` in guild chat. On by default; turn it off to leave answering to other members.
+- **Reply in guild chat:** post the answer to guild chat for everyone instead of whispering the asker. Off by default. Whispered questions are always answered by whisper.
 - **Whispered questions:** when on, anyone can whisper you `? [item]` and you answer directly. Off by default. The question and reply whispers are hidden from your chat.
 - **Easter eggs:** `?Full Name` (no item link) gets a set reply instead of a price. Add, edit or remove names in the options window.
+- **Show addon messages:** prints every addon message the addon sends or receives to your chat, for watching price sync. Off by default; busy during the hourly sync.
 
 ## Install
 
