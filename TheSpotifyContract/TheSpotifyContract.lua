@@ -5,7 +5,7 @@
   Author:   Jeff Wilton (ThatJeffGuy on GitHub)
   In game:  Joe Roegan, Horde
   Project:  https://github.com/ThatJeffGuy/The-Spotify-Contract-Mod
-  Version:  2.4.2
+  Version:  2.4.3
   License:  MIT
 ]]
 
@@ -20,7 +20,7 @@ local LANE_OK = { TSC2 = 1, TSC2b = 2, TSC2c = 3 }
 local lanes = #LANES
 local CHUNK = 240
 local SEND_INTERVAL = 1.0
-local ALLIANCE_WORD = "gnome"  -- "?gnome [item]" asks for Alliance prices; another word here works next to gnome (lowercase letters only)
+local ALLIANCE_WORD = "ally"  -- "?ally [item]" asks for Alliance prices; another word here works next to ally (lowercase letters only)
 local HOUSES = { "H", "N" }
 local NEUTRAL_ZONES = { [1434] = true, [1446] = true, [1452] = true }
 
@@ -938,7 +938,7 @@ local function getItems(text)
 end
 
 local function houseByWord(word)
-	return word == "pvp" and "N" or (word == "gnome" or word == ALLIANCE_WORD) and "A" or nil
+	return word == "pvp" and "N" or (word == "ally" or word == ALLIANCE_WORD) and "A" or nil
 end
 
 local function allianceItem(id)

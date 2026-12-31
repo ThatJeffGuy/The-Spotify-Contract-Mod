@@ -12,8 +12,8 @@ Type in **guild chat**, shift-clicking the item to link it or typing its full na
 |---|---|
 | `? [Major Healing Potion]` | Your faction's auction house (Horde or Alliance) |
 | `? PVP [Major Healing Potion]` | The neutral auction house (Booty Bay, Gadgetzan, Everlook) |
-| `?gnome [Major Healing Potion]` | The Alliance auction house |
-| `? major healing potion` | Same as linking it. Works with `pvp` and `gnome` too |
+| `?ally [Major Healing Potion]` | The Alliance auction house |
+| `? major healing potion` | Same as linking it. Works with `pvp` and `ally` too |
 
 The reply comes back as a whisper (or in guild chat, see the options below), one line per item:
 
