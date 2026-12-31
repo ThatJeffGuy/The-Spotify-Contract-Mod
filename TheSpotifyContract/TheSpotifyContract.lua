@@ -5,7 +5,7 @@
   Author:   Jeff Wilton (ThatJeffGuy on GitHub)
   In game:  Joe Roegan, Horde
   Project:  https://github.com/ThatJeffGuy/The-Spotify-Contract-Mod
-  Version:  2.4.1
+  Version:  2.4.2
   License:  MIT
 ]]
 
@@ -20,7 +20,7 @@ local LANE_OK = { TSC2 = 1, TSC2b = 2, TSC2c = 3 }
 local lanes = #LANES
 local CHUNK = 240
 local SEND_INTERVAL = 1.0
-local ALLIANCE_WORD = "gay"  -- "?" + this word + an item asks for Alliance prices; lowercase letters only
+local ALLIANCE_WORD = "gnome"  -- "?gnome [item]" asks for Alliance prices; another word here works next to gnome (lowercase letters only)
 local HOUSES = { "H", "N" }
 local NEUTRAL_ZONES = { [1434] = true, [1446] = true, [1452] = true }
 
@@ -937,6 +937,10 @@ local function getItems(text)
 	return items
 end
 
+local function houseByWord(word)
+	return word == "pvp" and "N" or (word == "gnome" or word == ALLIANCE_WORD) and "A" or nil
+end
+
 local function allianceItem(id)
 	if not allianceFeed then return end
 	local t, low, qty, days = allianceFeed:match("\n" .. id .. "|(%d+)|(%d+)|(%d+)|%d+|%d+|([%d=,]*)")
@@ -1043,12 +1047,12 @@ local function parseQuestion(text, player)
 	if text:find("|Hitem:", 1, true) then
 		local items = getItems(text)
 		if #items == 0 then return end
-		return { items = items, h = asked:match("^pvp") and "N" or asked:match("^" .. ALLIANCE_WORD) and "A" or "H" }
+		return { items = items, h = houseByWord(asked:match("^%a*")) or "H" }
 	end
 	local h, id = "H", idByName(asked, "H")
 	if not id then
 		local word, rest = asked:match("^(%a+)%s+(.+)$")
-		h = word == "pvp" and "N" or word == ALLIANCE_WORD and "A" or nil
+		h = houseByWord(word)
 		if not h then return end
 		asked = rest
 		id = idByName(asked, h)

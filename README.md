@@ -12,8 +12,8 @@ Type in **guild chat**, shift-clicking the item to link it or typing its full na
 |---|---|
 | `? [Major Healing Potion]` | Your faction's auction house (Horde or Alliance) |
 | `? PVP [Major Healing Potion]` | The neutral auction house (Booty Bay, Gadgetzan, Everlook) |
-| `?` + the Alliance word + `[Major Healing Potion]` | The Alliance auction house. The word is `ALLIANCE_WORD` at the top of `TheSpotifyContract.lua` |
-| `? major healing potion` | Same as linking it. Works with `pvp` and the Alliance word too |
+| `?gnome [Major Healing Potion]` | The Alliance auction house |
+| `? major healing potion` | Same as linking it. Works with `pvp` and `gnome` too |
 
 The reply comes back as a whisper (or in guild chat, see the options below), one line per item:
 
