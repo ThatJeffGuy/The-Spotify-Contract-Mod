@@ -25,7 +25,7 @@ The reply comes back as a whisper (or in guild chat, see the options below), one
 - **Lowest**: the cheapest buyout in the latest scan, and how many are up.
 - **Data is … old**: when that item was last scanned.
 
-Linking several items in one message gets one reply line for each. Only messages that start with `?` and contain an item link or exactly an item's full name are answered, so normal chat is ignored.
+Linking several items in one message gets one reply line for each. Only messages that start with `?` and contain an item link or exactly an item's full name are answered, so normal chat is ignored. A word typed right after the `?` that the addon doesn't know (`?hello [item]`) is ignored too.
 
 Alliance prices and item names come from the price site's data file only: they aren't scanned or passed between members, so for members without the hourly feed the Alliance prices are as old as their download.
 

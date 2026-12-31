@@ -5,7 +5,7 @@
   Author:   Jeff Wilton (ThatJeffGuy on GitHub)
   In game:  Joe Roegan, Horde
   Project:  https://github.com/ThatJeffGuy/The-Spotify-Contract-Mod
-  Version:  2.4.3
+  Version:  2.4.4
   License:  MIT
 ]]
 
@@ -1047,7 +1047,9 @@ local function parseQuestion(text, player)
 	if text:find("|Hitem:", 1, true) then
 		local items = getItems(text)
 		if #items == 0 then return end
-		return { items = items, h = houseByWord(asked:match("^%a*")) or "H" }
+		local h = houseByWord(asked:match("^%a*"))
+		if not h and text:find("^%?%a+%s*|c") then return end  -- "?word [item]" with a word we don't know: not our question
+		return { items = items, h = h or "H" }
 	end
 	local h, id = "H", idByName(asked, "H")
 	if not id then
