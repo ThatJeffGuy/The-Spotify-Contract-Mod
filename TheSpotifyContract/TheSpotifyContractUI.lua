@@ -36,7 +36,10 @@ local function build()
 		local t = c.Text or c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 		if not c.Text then t:SetPoint("LEFT", c, "RIGHT", 2, 0) end
 		t:SetText(label)
-		c:SetScript("OnClick", function(self) ns.db[key] = self:GetChecked() and true or false end)
+		c:SetScript("OnClick", function(self)
+			ns.db[key] = self:GetChecked() and true or false
+			if key == "replyInGuild" then ns.db.guildBlocked = nil end  -- ticking it again gives guild chat another try
+		end)
 		c.key = key
 		return c
 	end

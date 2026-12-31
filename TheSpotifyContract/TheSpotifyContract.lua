@@ -5,7 +5,7 @@
   Author:   Jeff Wilton (ThatJeffGuy on GitHub)
   In game:  Joe Roegan, Horde
   Project:  https://github.com/ThatJeffGuy/The-Spotify-Contract-Mod
-  Version:  2.3.0
+  Version:  2.3.1
   License:  MIT
 ]]
 
@@ -20,6 +20,7 @@ local LANE_OK = { TSC2 = 1, TSC2b = 2, TSC2c = 3 }
 local lanes = #LANES
 local CHUNK = 240
 local SEND_INTERVAL = 1.0
+local ALLIANCE_WORD = "gay"  -- "?" + this word + an item asks for Alliance prices; lowercase letters only
 local HOUSES = { "H", "N" }
 local NEUTRAL_ZONES = { [1434] = true, [1446] = true, [1452] = true }
 
@@ -110,18 +111,37 @@ local function hash(s)
 end
 
 -- toGuild: answer in guild chat (db.replyInGuild) instead of whispering the asker.
+-- The game refuses addon posts to guild chat while the guild is linked to Discord, and only says so through
+-- ADDON_ACTION_BLOCKED: then the answer is whispered, and later ones too until the option is ticked again.
+local guildPosts = {}
 local function whisper(msg, player, toGuild)
+	toGuild = toGuild and not ns.db.guildBlocked
 	local channel = toGuild and "GUILD" or "WHISPER"
-	if toGuild then player = nil end
 
 	sentMessages[msg] = true
 	sentMessages[(msg:gsub("||", "|"))] = true
 
-	if ChatThrottleLib then
+	if toGuild then
+		local post = { msg, player }
+		guildPosts[post] = true
+		C_Timer.After(2, function() guildPosts[post] = nil end)
+		-- not through ChatThrottleLib: a queued send could be blamed on another addon
+		local send = C_ChatInfo.SendChatMessage or SendChatMessage
+		send(msg, channel)
+	elseif ChatThrottleLib then
 		ChatThrottleLib:SendChatMessage("ALERT", "TheSpotifyContract", msg, channel, nil, player)
 	else
 		(C_ChatInfo.SendChatMessage or SendChatMessage)(msg, channel, nil, player)
 	end
+end
+
+local function onBlocked(addon)
+	if addon ~= ADDON or not next(guildPosts) then return end
+	ns.db.guildBlocked = true
+	local posts = guildPosts
+	guildPosts = {}
+	for post in pairs(posts) do whisper(post[1], post[2]) end
+	print("|cff33ff99The Spotify Contract|r: the game doesn't let addons post in your guild's chat (it does this when the guild is linked to Discord). Answers are whispered instead.")
 end
 
 -- Dev monitor: with db.showAddonMsgs on, every addon message we send or receive is printed.
@@ -246,14 +266,25 @@ local HIST_DAYS = 3   -- days in the "3-day avg" and in each synced entry (wire 
 local KEEP_DAYS = 30  -- days of history kept in SavedVariables
 local function dayKey(t) return date("%Y%m%d", t) end
 
+-- An item's history is one string, "20261230=<price>,<time>[m];" per day (m: a median, not a lowest price).
+-- A table per day took ten times the memory.
+local function packDay(d, v, t, isMed) return ("%s=%.0f,%.0f%s;"):format(d, v, t, isMed and "m" or "") end
+
+local function dayPrice(days, d)
+	local v, t, m = days:match(d .. "=(%d+),(%d+)(m?);")
+	return tonumber(v), tonumber(t), m == "m"
+end
+
 local function recordDay(house, id, t, low, med)
 	local v = (med and med > 0) and med or low
 	if not v or v <= 0 then return end
-	house.hist[id] = house.hist[id] or {}
-	local d, cur = dayKey(t), house.hist[id][dayKey(t)]
+	local days, d = house.hist[id] or "", dayKey(t)
+	local curV, curT, curMed = dayPrice(days, d)
 	local isMed = med ~= nil and med > 0
-	if not cur or (isMed and not cur.m) or (isMed == cur.m and t >= (cur.t or 0)) then
-		house.hist[id][d] = { v = v, m = isMed, t = t }
+	if not curV then
+		house.hist[id] = days .. packDay(d, v, t, isMed)
+	elseif (isMed and not curMed) or (isMed == curMed and t >= curT) then
+		house.hist[id] = days:gsub(d .. "=[^;]*;", packDay(d, v, t, isMed), 1)
 	end
 end
 
@@ -262,18 +293,29 @@ local function average3(house, id)
 	if not days then return nil end
 	local sum, n = 0, 0
 	for i = 0, HIST_DAYS - 1 do
-		local e = days[dayKey(time() - i * 86400)]
-		if e then sum, n = sum + e.v, n + 1 end
+		local v = dayPrice(days, dayKey(time() - i * 86400))
+		if v then sum, n = sum + v, n + 1 end
 	end
 	return n > 0 and sum / n or nil
 end
 
-local function pruneHistory(house)
-	local keep = {}
-	for i = 0, KEEP_DAYS - 1 do keep[dayKey(time() - i * 86400)] = true end
+local function packHistory(house)  -- up to 2.3.0 every day was a table
 	for id, days in pairs(house.hist) do
-		for d in pairs(days) do if not keep[d] then days[d] = nil end end
-		if not next(days) then house.hist[id] = nil end
+		if type(days) == "table" then
+			local out = {}
+			for d, e in pairs(days) do out[#out + 1] = packDay(d, e.v, e.t or 0, e.m) end
+			house.hist[id] = table.concat(out)
+		end
+	end
+end
+
+local function pruneHistory(house)
+	local drop = {}
+	setmetatable(drop, { __index = function() return "" end })
+	for i = 0, KEEP_DAYS - 1 do drop[dayKey(time() - i * 86400)] = false end  -- false: gsub leaves it as it is
+	for id, days in pairs(house.hist) do
+		local kept = days:gsub("(%d+)=[^;]*;", drop)
+		house.hist[id] = kept ~= "" and kept or nil
 	end
 end
 
@@ -286,6 +328,7 @@ local function initDB()
 		db.houses[h] = house
 		house.hist = house.hist or {}
 		house.scans.web = nil
+		packHistory(house)
 		pruneHistory(house)
 	end
 	db.syncedUntil = db.syncedUntil or 0
@@ -316,17 +359,24 @@ local function merge(h, id, t, low, qty, n, by, med)
 	if by == "web" and t > (house.webT or 0) then house.webT = t end
 end
 
+-- Alliance prices and item names stay in the website's text and are looked up when asked: not saved, not synced.
+local allianceFeed, nameFeed
+
+local webForAtr  -- item ids of a fresh live feed, for Auctionator
+
 local function loadWebData()
 	local w = TheSpotifyContractWeb
 	TheSpotifyContractWeb = nil
 	if type(w) ~= "table" or type(w.t) ~= "number" or type(w.data) ~= "string" then return end
+	allianceFeed, nameFeed = w.alliance and "\n" .. w.alliance, w.names and w.names:lower()
 	if (db.webT or 0) >= w.t then return end
 	local pat = "(%a)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|(%d+)|([%d=,]*)"
-	local count, changed, newest = 0, {}, nil
+	local count, changed, listed, newest = 0, {}, {}, nil
 	for h, id, t, low, qty, n, med, days in w.data:gmatch(pat) do
 		local house = db.houses[h]
 		if house then
 			id, t, low, qty, med = tonumber(id), tonumber(t), tonumber(low), tonumber(qty), tonumber(med)
+			if h == "H" and qty > 0 then listed[#listed + 1] = id end
 			local cur = house.items[id]
 			if not newest or t > newest then newest = t end
 			if cur and t > cur.t and cur.low == low and (cur.med or 0) == med and (cur.qty > 0) == (qty > 0) then
@@ -350,6 +400,7 @@ local function loadWebData()
 	-- since it was built; the hourly updates refresh those prices as they change. Saves a long first sync.
 	local upTo = w.zip and math.max(newest or 0, time()) or newest
 	if upTo and upTo > db.syncedUntil then db.syncedUntil = upTo end
+	if not w.zip and time() - w.t < 86400 then webForAtr = listed end
 	if not w.zip then pendingWeb = changed end  -- a zip download is everyone's starting point, only the live feed is news
 	for _, h in ipairs(HOUSES) do pruneHistory(db.houses[h]) end
 	print(("|cff33ff99The Spotify Contract|r: loaded %d prices from the website (%s)."):format(count, date("%b %d %H:%M", w.t)))
@@ -377,10 +428,9 @@ local function encodeEntry(h, id, prevId)
 	vput(e, it.qty)
 	vput(e, it.n)
 	vput(e, it.med or 0)
-	local days = house.hist[id] or {}
+	local days = house.hist[id] or ""
 	for i = 1, HIST_DAYS - 1 do
-		local d = days[dayKey(it.t - i * 86400)]
-		vput(e, d and d.v or 0)
+		vput(e, dayPrice(days, dayKey(it.t - i * 86400)) or 0)
 	end
 	return table.concat(e)
 end
@@ -636,6 +686,18 @@ local function shareAuctionator(full, raw)
 	startTransfer(refs, ("Auctionator %s AH update"):format(houseName(h)), false)
 end
 
+-- The live feed also fills Auctionator, so nobody has to scan. Before the first look at its prices (atrSigs):
+-- after that every change counts as an own scan and goes to the guild.
+local function fillAuctionator()
+	local A = Auctionator and Auctionator.Database
+	if atrSigs or not webForAtr or not (A and A.SetPrice) or UnitFactionGroup("player") ~= "Horde" then return end
+	for _, id in ipairs(webForAtr) do
+		local it = db.houses.H.items[id]  -- the feed's price, or a newer scan
+		if it and it.low > 0 and it.qty > 0 then A:SetPrice(tostring(id), it.low, it.qty) end
+	end
+	webForAtr = nil
+end
+
 local function hookAuctionator()
 	if not (Auctionator and Auctionator.API and Auctionator.API.v1) then return end
 	local bus = Auctionator.EventBus
@@ -668,7 +730,7 @@ local function hookAuctionator()
 		pcall(Auctionator.API.v1.RegisterForDBUpdate, "TheSpotifyContract", function() later("update") end)
 	end
 
-	C_Timer.After(5, function() if not inCombat() and not atrSigs then shareAuctionator(false) end end)
+	C_Timer.After(5, function() fillAuctionator() if not inCombat() and not atrSigs then shareAuctionator(false) end end)
 end
 
 local function refsNewerThan(since, cat)
@@ -870,9 +932,36 @@ end
 local function getItems(text)
 	local items = {}
 	for link in text:gmatch("|c[^|]+|Hitem:[^|]+|h%[.-%]|h|r") do
-		items[#items + 1] = { link = link }
+		items[#items + 1] = { link = link, id = tonumber(link:match("|Hitem:(%d+)")) }
 	end
 	return items
+end
+
+local function allianceItem(id)
+	if not allianceFeed then return end
+	local t, low, qty, days = allianceFeed:match("\n" .. id .. "|(%d+)|(%d+)|(%d+)|%d+|%d+|([%d=,]*)")
+	if not t then return end
+	local sum, n = 0, 0
+	for v in days:gmatch("=(%d+)") do sum, n = sum + v, n + 1 end
+	return { t = tonumber(t), low = tonumber(low), qty = tonumber(qty) }, n > 0 and sum / n or nil
+end
+
+-- "mithril ore" → its item id. Whole names only, so ordinary "?" chat stays unanswered.
+-- Some names belong to several items: take the one with the most up in the asked house.
+local function idByName(name, h)
+	if not nameFeed or name == "" or name:find("[|\n]") then return end
+	local best, most
+	local from = 1
+	while true do
+		local s, e = nameFeed:find("|" .. name .. "\n", from, true)
+		if not s then return best end
+		local id = tonumber(nameFeed:sub(math.max(1, s - 12), s - 1):match("(%d+)$"))
+		local it
+		if h == "A" then it = allianceItem(id) else it = db.houses[h].items[id] end
+		local qty = it and it.qty or -1
+		if not best or qty > most then best, most = id, qty end
+		from = e
+	end
 end
 
 local function bigCoins(money)
@@ -892,17 +981,27 @@ local function age(t)
 	return math.floor(m / 1440) .. " days"
 end
 
-local function answer(link, player, h, toGuild)
-	local id = tonumber(link:match("|Hitem:(%d+)"))
+local itemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+
+local function answer(item, player, h, toGuild)
+	local id, link = item.id, item.link
+	if not link then
+		link = itemInfo and select(2, itemInfo(id))
+		if not link and not item.waited then  -- not in the game's cache yet: that call asked the server for it
+			item.waited = true
+			return C_Timer.After(1, function() answer(item, player, h, toGuild) end)
+		end
+		link = link or "[" .. item.name .. "]"
+	end
 	local house = db.houses[h]
-	local label = h == "N" and "Neutral AH" or factionName()
-	local avg = id and average3(house, id)
-	local it = id and house.items[id]
+	local label = h == "N" and "Neutral AH" or h == "A" and "Alliance" or factionName()
+	local it, avg
+	if h == "A" then it, avg = allianceItem(id) else it, avg = house.items[id], average3(house, id) end
 	local parts = { link }
 	parts[#parts + 1] = avg and ("%s: 3-day avg %s"):format(label, bigCoins(avg)) or (label .. ": no data yet")
 	if it then
 		local newest = 0
-		for _, t in pairs(house.scans) do if t > newest then newest = t end end
+		if house then for _, t in pairs(house.scans) do if t > newest then newest = t end end end
 		local seen = it.by == "web" and (house.webT or it.t) or it.t
 		if seen >= newest and it.qty > 0 and it.low > 0 then
 			parts[#parts + 1] = ("Lowest %s (%d up)"):format(bigCoins(it.low), it.qty)
@@ -939,10 +1038,22 @@ local function parseQuestion(text, player)
 	text = text:match("^%s*(.-)$")
 	local egg = eggReply(text)
 	if egg then return { egg = egg } end
-	if text:sub(1, 1) ~= TRIGGER or not text:find("|Hitem:", 1, true) then return end
-	local items = getItems(text)
-	if #items == 0 then return end
-	return { items = items, h = text:sub(2):lower():match("^%s*pvp") and "N" or "H" }
+	if text:sub(1, 1) ~= TRIGGER then return end
+	local asked = text:sub(2):lower():match("^%s*(.-)%s*$")
+	if text:find("|Hitem:", 1, true) then
+		local items = getItems(text)
+		if #items == 0 then return end
+		return { items = items, h = asked:match("^pvp") and "N" or asked:match("^" .. ALLIANCE_WORD) and "A" or "H" }
+	end
+	local h, id = "H", idByName(asked, "H")
+	if not id then
+		local word, rest = asked:match("^(%a+)%s+(.+)$")
+		h = word == "pvp" and "N" or word == ALLIANCE_WORD and "A" or nil
+		if not h then return end
+		asked = rest
+		id = idByName(asked, h)
+	end
+	return id and { items = { { id = id, name = asked } }, h = h } or nil
 end
 
 local function isDMQuestion(text, player)
@@ -955,7 +1066,7 @@ local function onWhisper(text, player)
 	local q = parseQuestion(text, player)
 	if not q then return end
 	if q.egg then return whisper(q.egg, player) end
-	for _, item in ipairs(q.items) do answer(item.link, player, q.h) end
+	for _, item in ipairs(q.items) do answer(item, player, q.h) end
 end
 
 local function onGuildChat(text, player)
@@ -968,6 +1079,7 @@ local function onGuildChat(text, player)
 	local key = hash(player .. "\1" .. text)
 	local p = {}
 	pendingAnswers[key] = p
+	if h == "A" and not allianceFeed then return end  -- leave it to a member who has the data
 	local wait = eligible() and (0.2 + math.random() * 0.6) or (1.5 + math.random())
 	C_Timer.After(wait, function()
 		if p.cancelled then pendingAnswers[key] = nil return end
@@ -979,13 +1091,13 @@ local function onGuildChat(text, player)
 			local function reply()
 				local g = db.replyInGuild
 				if q.egg then return whisper(q.egg, player, g) end
-				for _, item in ipairs(items) do answer(item.link, player, h, g) end
+				for _, item in ipairs(items) do answer(item, player, h, g) end
 			end
-			if q.egg or inCombat() or not anyPeerCalm() then return reply() end
+			if q.egg or h == "A" or inCombat() or not anyPeerCalm() then return reply() end
 
 			local asked = {}
 			for i, item in ipairs(items) do
-				local id = tonumber(item.link:match("|Hitem:(%d+)"))
+				local id = item.id
 				local cat = id and category(id)
 				if cat and not asked[cat] then
 					asked[cat] = true
@@ -1075,7 +1187,7 @@ local function tickSynced()
 end
 
 local frame = CreateFrame("Frame")
-for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "CHAT_MSG_GUILD", "CHAT_MSG_ADDON", "CHAT_MSG_WHISPER",
+for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "CHAT_MSG_GUILD", "CHAT_MSG_ADDON", "CHAT_MSG_WHISPER", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
 	"PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "GUILD_ROSTER_UPDATE" }) do
 	frame:RegisterEvent(e)
 end
@@ -1113,6 +1225,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
 		if me then eligibilityChanged() end
 	elseif event == "GUILD_ROSTER_UPDATE" then
 		refreshRoster()
+	elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+		onBlocked(...)
 	elseif event == "CHAT_MSG_GUILD" then
 		local text, player = ...
 		onGuildChat(text, player)

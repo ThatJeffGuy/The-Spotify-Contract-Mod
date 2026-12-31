@@ -6,12 +6,14 @@ Prices come from two places: the full auction house data published by Blizzard (
 
 ## Usage
 
-Type in **guild chat**, shift-clicking the item to link it:
+Type in **guild chat**, shift-clicking the item to link it or typing its full name:
 
 | You type | You get |
 |---|---|
 | `? [Major Healing Potion]` | Your faction's auction house (Horde or Alliance) |
 | `? PVP [Major Healing Potion]` | The neutral auction house (Booty Bay, Gadgetzan, Everlook) |
+| `?` + the Alliance word + `[Major Healing Potion]` | The Alliance auction house. The word is `ALLIANCE_WORD` at the top of `TheSpotifyContract.lua` |
+| `? major healing potion` | Same as linking it. Works with `pvp` and the Alliance word too |
 
 The reply comes back as a whisper (or in guild chat, see the options below), one line per item:
 
@@ -23,14 +25,16 @@ The reply comes back as a whisper (or in guild chat, see the options below), one
 - **Lowest**: the cheapest buyout in the latest scan, and how many are up.
 - **Data is … old**: when that item was last scanned.
 
-Linking several items in one message gets one reply line for each. Only messages that start with `?` and contain an item link are answered, so normal chat is ignored.
+Linking several items in one message gets one reply line for each. Only messages that start with `?` and contain an item link or exactly an item's full name are answered, so normal chat is ignored.
+
+Alliance prices and item names come from the price site's data file only: they aren't scanned or passed between members, so for members without the hourly feed the Alliance prices are as old as their download.
 
 Type `/tsc` for status: items stored for each auction house, when the website prices were last updated, who scanned and when, whether you're syncing, how many send lanes are in use, and messages sent and received this session.
 
 Type `/tsc config`, click the minimap button or use the AddOn compartment to open the options:
 
 - **Guild questions:** answer `? [item]` in guild chat. On by default; turn it off to leave answering to other members.
-- **Reply in guild chat:** post the answer to guild chat for everyone instead of whispering the asker. Off by default. Whispered questions are always answered by whisper.
+- **Reply in guild chat:** post the answer to guild chat for everyone instead of whispering the asker. Off by default. Whispered questions are always answered by whisper. The game blocks addon posts while your guild's chat is linked to Discord; the addon then whispers the answers instead. Untick and tick the option to try guild chat again.
 - **Whispered questions:** when on, anyone can whisper you `? [item]` and you answer directly. Off by default. The question and reply whispers are hidden from your chat.
 - **Easter eggs:** `?Full Name` (no item link) gets a set reply instead of a price. Add, edit or remove names in the options window.
 - **Show addon messages:** prints every addon message the addon sends or receives to your chat, for watching price sync. Off by default; busy during the hourly sync.

@@ -118,7 +118,7 @@ runUntil(now + 3600)
 local bH, bN = count(bree, "H"), count(bree, "N")
 say("after 60 min: Bree H=%d/%d N=%d/%d, messages %d", bH, count(joe, "H"), bN, count(joe, "N"), msgs)
 local withAvg, id0 = 0, nil
-for id, days in pairs(bree.env.TheSpotifyContractDB.houses.H.hist) do local n = 0; for _ in pairs(days) do n = n + 1 end; if n >= 2 then withAvg = withAvg + 1; id0 = id0 or id end end
+for id, days in pairs(bree.env.TheSpotifyContractDB.houses.H.hist) do local n = select(2, days:gsub(";", "")); if n >= 2 then withAvg = withAvg + 1; id0 = id0 or id end end
 say("Bree items with 2+ days of history: %d", withAvg)
 local done
 for _, l in ipairs({}) do end
